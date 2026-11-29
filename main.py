@@ -8,7 +8,7 @@ import pygame
 pygame.init()
 W, H = 960, 540
 screen = pygame.display.set_mode((W, H))
-pygame.display.set_caption("Boss Fight - Cuphead Style")
+pygame.display.set_caption("Remshock")
 clock = pygame.time.Clock()
 
 # Пути к PNG-спрайтам (положите файлы рядом со скриптом или укажите свой путь)
@@ -399,9 +399,14 @@ class Game:
         self.bullets = []
         self.boss_bullets = []
         self.particles = []
-        self.state = 'playing'
+        self.state = 'menu'
         self.screen_shake = 0
         self.running = True
+        self.menu_buttons = {
+            'play': pygame.Rect(W // 2 - 150, 235, 300, 58),
+            'authors': pygame.Rect(W // 2 - 150, 315, 300, 58),
+            'exit': pygame.Rect(W // 2 - 150, 395, 300, 58),
+        }
         self.ground_tile = load_ground_tile(TILESET_PATH, H - GROUND_Y)
         self.bullet_right, self.bullet_left = load_player_bullet_sprites(BULLET_SHEET_PATH, scale=2)
 
@@ -420,9 +425,24 @@ class Game:
                 self.running = False
             elif event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_ESCAPE:
-                    self.running = False
-                if event.key == pygame.K_r and self.state != 'playing':
+                    if self.state == 'authors':
+                        self.state = 'menu'
+                    else:
+                        self.running = False
+                if event.key == pygame.K_r and self.state in ('win', 'lose'):
                     self.reset()
+            elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                if self.state == 'menu':
+                    if self.menu_buttons['play'].collidepoint(event.pos):
+                        self.reset()
+                    elif self.menu_buttons['authors'].collidepoint(event.pos):
+                        self.state = 'authors'
+                    elif self.menu_buttons['exit'].collidepoint(event.pos):
+                        self.running = False
+                elif self.state == 'authors':
+                    back_rect = pygame.Rect(30, H - 90, 180, 52)
+                    if back_rect.collidepoint(event.pos):
+                        self.state = 'menu'
 
     def update(self):
         if self.state == 'playing':
@@ -488,6 +508,10 @@ class Game:
 
     # ---------- Отрисовка ----------
     def draw(self):
+        if self.state in ('menu', 'authors'):
+            self.draw_menu_screen()
+            return
+
         sx = random.uniform(-self.screen_shake, self.screen_shake) if self.screen_shake > 0 else 0
         sy = random.uniform(-self.screen_shake, self.screen_shake) if self.screen_shake > 0 else 0
 
@@ -501,8 +525,57 @@ class Game:
         screen.blit(game_surf, (sx, sy))
 
         self.draw_ui(screen)
-        if self.state != 'playing':
+        if self.state in ('win', 'lose'):
             self.draw_end_screen(screen)
+
+    def draw_menu_screen(self):
+        # Фоновый градиент меню
+        for y in range(H):
+            t = y / H
+            color = (int(24 + 40*t), int(18 + 20*t), int(38 + 25*t))
+            pygame.draw.line(screen, color, (0, y), (W, y))
+        # Декоративные точки
+        for i in range(35):
+            x = (i * 83) % W
+            y = (i * 47) % H
+            pygame.draw.circle(screen, (90, 80, 110), (x, y), 2)
+
+        title = font_big.render('REMSHOCK', True, (255, 220, 130))
+        screen.blit(title, (W//2 - title.get_width()//2, 75))
+        subtitle = font_med.render('BOSS FIGHT', True, (220, 220, 230))
+        screen.blit(subtitle, (W//2 - subtitle.get_width()//2, 160))
+
+        if self.state == 'menu':
+            labels = [('play', 'ИГРАТЬ'), ('authors', 'АВТОРЫ'), ('exit', 'ВЫХОД')]
+            mouse_pos = pygame.mouse.get_pos()
+            for key, label in labels:
+                rect = self.menu_buttons[key]
+                hovered = rect.collidepoint(mouse_pos)
+                fill = (190, 135, 55) if hovered else (115, 75, 45)
+                pygame.draw.rect(screen, (20, 15, 20), rect.inflate(6, 6), border_radius=12)
+                pygame.draw.rect(screen, fill, rect, border_radius=10)
+                pygame.draw.rect(screen, (255, 225, 160), rect, 3, border_radius=10)
+                text_surf = font_med.render(label, True, (255, 255, 255))
+                screen.blit(text_surf, (rect.centerx - text_surf.get_width()//2,
+                                        rect.centery - text_surf.get_height()//2))
+            hint = font_small.render('Нажми на кнопку, чтобы продолжить', True, (180, 180, 190))
+            screen.blit(hint, (W//2 - hint.get_width()//2, H - 35))
+        else:
+            heading = font_big.render('АВТОРЫ', True, (255, 220, 130))
+            screen.blit(heading, (W//2 - heading.get_width()//2, 185))
+            
+            names = ['Разработчики Remshock', 'Валерий Жаков', 'Михали Вэй', 'Дима Южаков']
+            for i, name in enumerate(names):
+                txt = font_med.render(name, True, (255, 255, 255))
+                screen.blit(txt, (W//2 - txt.get_width()//2, 270 + i*45))
+            back_rect = pygame.Rect(30, H - 90, 180, 52)
+            pygame.draw.rect(screen, (115, 75, 45), back_rect, border_radius=10)
+            pygame.draw.rect(screen, (255, 225, 160), back_rect, 3, border_radius=10)
+            back_txt = font_med.render('НАЗАД', True, (255, 255, 255))
+            screen.blit(back_txt, (back_rect.centerx - back_txt.get_width()//2,
+                                  back_rect.centery - back_txt.get_height()//2))
+            hint = font_small.render('Также можно нажать ESC', True, (180, 180, 190))
+            screen.blit(hint, (W//2 - hint.get_width()//2, H - 35))
 
     def draw_background(self, surf):
         if self.boss.phase == 1:
