@@ -1,6 +1,6 @@
-import os
 import random
 import pygame
+from assets import assets
 
 # ---------- Константы ----------
 W, H = 960, 540
@@ -11,7 +11,13 @@ GROUND_Y = H - 45
 
 # Пути к PNG-спрайтам
 PLAYER_SPRITE_PATH = "player_1.png"
+PLAYER_WALK_1_PATH = "GGshka_Rem_walk1.png"
+PLAYER_WALK_2_PATH = "GGshka_Rem_walk2.png"
+PLAYER_JUMP_PATH = "player_1_j.png"
+PLAYER_DASH_PATH = "player_1_d.png"
 BOSS_SPRITE_PATH = "boss_1.png"
+BOSS_ATTACK_1_PATH = "boss_1_a_1.png"
+BOSS_ATTACK_2_PATH = "boss_1_a_2.png"
 TILESET_PATH = "tilesetgrass.png"
 BULLET_SHEET_PATH = "FoxShotSheet.png"
 
@@ -21,62 +27,37 @@ def get_font(size, bold=False):
 
 
 def load_sprite(path, size, fallback_color):
-    """Загружает PNG с альфа-каналом и подгоняет размер; при ошибке возвращает заглушку."""
-    w, h = size
-    if path and os.path.isfile(path):
-        try:
-            img = pygame.image.load(path).convert_alpha()
-            return pygame.transform.scale(img, (w, h))
-        except pygame.error:
-            pass
-
-    fallback = pygame.Surface((w, h), pygame.SRCALPHA)
-    pygame.draw.rect(fallback, (*fallback_color, 170), (0, 0, w, h), border_radius=8)
-    pygame.draw.rect(fallback, (0, 0, 0, 220), (0, 0, w, h), 3, border_radius=8)
-    return fallback
+    """Совместимость со старым вызовом через единый AssetManager."""
+    return assets.get_sprite(path, size, fallback_color)
 
 
 def load_ground_tile(path, target_h):
-    """Вырезает горизонтальную полосу земли с травой из тайлсета и масштабирует без размытия."""
-    if path and os.path.isfile(path):
-        try:
-            sheet = pygame.image.load(path).convert_alpha()
-            sw, sh = sheet.get_size()
-            strip_w = max(16, int(sw * 0.25))
-            strip_h = max(16, int(sh * 0.22))
-            strip_x = 6
-            strip_y = max(0, sh - strip_h)
-
-            tile = sheet.subsurface((strip_x, strip_y, strip_w, strip_h)).copy()
-            scale_factor = max(1, round(target_h / max(1, tile.get_height())))
-            scaled_w = tile.get_width() * scale_factor
-            scaled_h = tile.get_height() * scale_factor
-            return pygame.transform.scale(tile, (scaled_w, scaled_h))
-        except pygame.error:
-            pass
-
-    fallback = pygame.Surface((64, target_h), pygame.SRCALPHA)
-    fallback.fill((90, 58, 32))
-    pygame.draw.rect(fallback, (46, 204, 113), (0, 0, 64, max(8, target_h // 4)))
-    return fallback
+    """Совместимость со старым вызовом через единый AssetManager."""
+    return assets.get_ground_tile(path, target_h)
 
 
 def load_player_bullet_sprites(path, scale=2):
-    """Загружает синий огонёк из спрайт-листа."""
-    if path and os.path.isfile(path):
-        try:
-            sheet = pygame.image.load(path).convert_alpha()
-            rect = pygame.Rect(36, 51, 5, 12)
-            raw = sheet.subsurface(rect).copy()
+    """Загружает спрайты пули игрока вправо и влево через единый AssetManager."""
+    right_img = assets.get_subsurface(
+        path,
+        rect=(36, 51, 5, 12),
+        scale=scale,
+        rotate=-90,
+        flip_x=False,
+        flip_y=False,
+    )
+    if right_img is None:
+        return None, None
 
-            right_img = pygame.transform.rotate(raw, -90)
-            right_img = pygame.transform.scale_by(right_img, scale)
-            left_img = pygame.transform.flip(right_img, True, False)
-            return right_img, left_img
-        except (pygame.error, ValueError):
-            pass
-
-    return None, None
+    left_img = assets.get_subsurface(
+        path,
+        rect=(36, 51, 5, 12),
+        scale=scale,
+        rotate=-90,
+        flip_x=True,
+        flip_y=False,
+    )
+    return right_img, left_img
 
 
 # ============================================================
@@ -104,10 +85,48 @@ class Particle:
 # ИГРОК
 # ============================================================
 class Player:
-    def __init__(self, sprite_path=PLAYER_SPRITE_PATH):
+    def __init__(
+        self,
+        sprite_path=PLAYER_SPRITE_PATH,
+        walk_1_path=PLAYER_WALK_1_PATH,
+        walk_2_path=PLAYER_WALK_2_PATH,
+        jump_path=PLAYER_JUMP_PATH,
+        dash_path=PLAYER_DASH_PATH,
+    ):
         self.w, self.h = 56, 68
-        self.sprite_left = load_sprite(sprite_path, (self.w, self.h), (70, 170, 255))
-        self.sprite_right = pygame.transform.flip(self.sprite_left, True, False)
+
+        # Базовый кадр (стойка)
+        idle_left = assets.get_sprite(sprite_path, (self.w, self.h), (70, 170, 255))
+        idle_right = pygame.transform.flip(idle_left, True, False)
+
+        # Кадры ходьбы
+        walk1_left = assets.get_sprite(walk_1_path, (self.w, self.h), (70, 170, 255))
+        walk1_right = pygame.transform.flip(walk1_left, True, False)
+
+        walk2_left = assets.get_sprite(walk_2_path, (self.w, self.h), (70, 170, 255))
+        walk2_right = pygame.transform.flip(walk2_left, True, False)
+
+        # Анимация прыжка (j-jump)
+        jump_left = assets.get_sprite(jump_path, (self.w, self.h), (90, 195, 255))
+        jump_right = pygame.transform.flip(jump_left, True, False)
+
+        # Анимация дэша (d-dash)
+        dash_left = assets.get_sprite(dash_path, (self.w, self.h), (140, 235, 255))
+        dash_right = pygame.transform.flip(dash_left, True, False)
+
+        self.frames_left = {
+            "idle": idle_left,
+            "walk": [walk1_left, walk2_left],
+            "j-jump": jump_left,
+            "d-dash": dash_left,
+        }
+        self.frames_right = {
+            "idle": idle_right,
+            "walk": [walk1_right, walk2_right],
+            "j-jump": jump_right,
+            "d-dash": dash_right,
+        }
+        self.anim_state = "idle"
         self.reset()
 
     def reset(self):
@@ -123,6 +142,8 @@ class Player:
         self.invuln = 0
         self.alive = True
         self.anim_t = 0
+        self.walk_anim_t = 0
+        self.anim_state = "idle"
 
     def update(self, keys, game):
         if not self.alive:
@@ -138,7 +159,6 @@ class Player:
         fire = keys[pygame.K_x] or keys[pygame.K_j]
         dash = keys[pygame.K_LSHIFT] or keys[pygame.K_RSHIFT] or keys[pygame.K_k]
 
-        # Рывок
         if self.dash_time > 0:
             self.dash_time -= 1
             self.vx = self.facing * 14
@@ -153,12 +173,10 @@ class Player:
             else:
                 self.vx *= 0.7
 
-        # Прыжок
         if jump and self.on_ground:
             self.vy = JUMP
             self.on_ground = False
 
-        # Старт рывка
         if dash and self.dash_cd == 0 and self.dash_time == 0:
             self.dash_time = 12
             self.dash_cd = 45
@@ -169,11 +187,9 @@ class Player:
                     random.uniform(-4, 4), random.uniform(-4, 0),
                     (160, 224, 255), 30))
 
-        # Стрельба
         if fire:
             self.shoot(game)
 
-        # Гравитация
         if self.dash_time == 0:
             self.vy += GRAVITY
             self.vy = min(self.vy, 22)
@@ -182,7 +198,6 @@ class Player:
         self.x += self.vx
         self.y += self.vy
 
-        # Границы уровня
         max_x = (
             game.run_and_gun_level.level_width - self.w
             if game.state == 'run_and_gun'
@@ -190,14 +205,12 @@ class Player:
         )
         self.x = max(0.0, min(max_x, self.x))
 
-        # Коллизия с землёй только там, где есть твёрдый пол (не над пропастью!)
         has_ground = (
             game.run_and_gun_level.is_over_ground(self.x, self.x + self.w)
             if game.state == 'run_and_gun'
             else True
         )
 
-        # Приземляемся на землю, только если пришли сверху (не сбоку из пропасти)
         if (
             has_ground
             and self.vy >= 0
@@ -210,13 +223,27 @@ class Player:
         else:
             self.on_ground = False
 
-        # Контакт с боссом только в режиме босса
         if game.state == 'boss':
             b = game.boss
             if self.invuln == 0 and \
                self.x < b.x + b.w and self.x + self.w > b.x and \
                self.y < b.y + b.h and self.y + self.h > b.y:
                 self.hit(game)
+
+    def sync_walk_animation(self):
+        """Обновляет состояние анимации и шаг ходьбы после проверки пола и платформ."""
+        if self.dash_time > 0:
+            self.anim_state = "d-dash"
+            self.walk_anim_t = 0.0
+        elif not self.on_ground:
+            self.anim_state = "j-jump"
+            self.walk_anim_t = 0.0
+        elif abs(self.vx) > 0.8:
+            self.anim_state = "walk"
+            self.walk_anim_t += max(0.6, abs(self.vx) / SPEED)
+        else:
+            self.anim_state = "idle"
+            self.walk_anim_t = 0.0
 
     def shoot(self, game):
         if self.shoot_cd > 0:
@@ -242,11 +269,38 @@ class Player:
             if game.state in ('boss', 'run_and_gun'):
                 game.state = 'lose'
 
+    def get_current_sprite(self):
+        bank = self.frames_right if self.facing > 0 else self.frames_left
+        if self.anim_state == "d-dash":
+            return bank["d-dash"]
+        if self.anim_state == "j-jump":
+            return bank["j-jump"]
+        if self.anim_state == "walk":
+            walk_frames = bank["walk"]
+            frame_idx = int(self.walk_anim_t // 7) % len(walk_frames)
+            return walk_frames[frame_idx]
+        return bank["idle"]
+
+    def get_visual_offset(self):
+        """Сдвиг отрисовки спрайта (dx, dy) без изменения физического хитбокса (w, h)."""
+        # Если спрайт прыжка прижат к левому краю или чуть шире хитбокса,
+        # можно сдвинуть его вправо (например, +2 или +3) и/или вверх/вниз по dy.
+        if self.anim_state == "j-jump":
+            dx = 2 if self.facing > 0 else -2
+            dy = 0
+            return dx, dy
+        if self.anim_state == "d-dash":
+            return 0, 0
+        return 0, 0
+
     def draw(self, surf, offset_x=0):
         if not self.alive:
             return
         if self.invuln > 0 and (self.invuln // 4) % 2 == 0:
             return
 
-        img = self.sprite_right if self.facing > 0 else self.sprite_left
-        surf.blit(img, (int(self.x - offset_x), int(self.y)))
+        img = self.get_current_sprite()
+        vis_dx, vis_dy = self.get_visual_offset()
+        draw_x = int(self.x - offset_x + vis_dx)
+        draw_y = int(self.y + vis_dy)
+        surf.blit(img, (draw_x, draw_y))

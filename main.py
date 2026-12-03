@@ -8,6 +8,8 @@ from shared import (
     H,
     GROUND_Y,
     BOSS_SPRITE_PATH,
+    BOSS_ATTACK_1_PATH,
+    BOSS_ATTACK_2_PATH,
     TILESET_PATH,
     BULLET_SHEET_PATH,
     get_font,
@@ -37,12 +39,22 @@ game_surf = pygame.Surface((W, H))
 # БОСС
 # ============================================================
 class Boss:
-    def __init__(self, sprite_path=BOSS_SPRITE_PATH):
+    def __init__(
+        self,
+        sprite_path=BOSS_SPRITE_PATH,
+        attack_1_path=BOSS_ATTACK_1_PATH,
+        attack_2_path=BOSS_ATTACK_2_PATH,
+    ):
         self.w, self.h = 170, 200
         self.x = 700.0
         self.y = float(GROUND_Y - self.h)
         self.max_hp = 100
+
+        # Базовый спрайт и кадры анимации атак через единый загрузчик
         self.sprite = load_sprite(sprite_path, (self.w, self.h), (220, 60, 60))
+        self.anim_a1 = load_sprite(attack_1_path, (self.w, self.h), (235, 110, 60))
+        self.anim_a2 = load_sprite(attack_2_path, (self.w, self.h), (245, 65, 65))
+
         self.reset()
         self.mask = pygame.mask.from_surface(self.sprite)
 
@@ -99,6 +111,7 @@ class Boss:
 
         p = game.player
 
+        # ---- SLAM: замах (a1) -> удар с волнами (a2) ----
         if self.attack == 'slam':
             self.attack_step += 1
             if self.attack_step == 50:
@@ -109,6 +122,7 @@ class Boss:
                         random.uniform(-3, 3), random.uniform(-12, -8),
                         15, gravity=0.4, life=120))
 
+        # ---- SPREAD: чередование кадров a1 / a2 при выстреле веером ----
         elif self.attack == 'spread':
             if self.attack_step > 10 and self.attack_step % 15 == 0 and self.attack_step < 90:
                 cx, cy = self.x + self.w / 2, self.y + self.h / 2
@@ -122,12 +136,27 @@ class Boss:
                         12, gravity=0, life=180))
             self.attack_step += 1
 
+        # ---- RAIN: дождь сверху ----
         elif self.attack == 'rain':
             if self.attack_step > 10 and self.attack_step % 8 == 0 and self.attack_step < 100:
                 game.boss_bullets.append(Bullet(
                     random.uniform(100, W - 100), -20,
                     0, 6, 10, gravity=0.15, life=200))
             self.attack_step += 1
+
+    def get_current_sprite(self):
+        """Подбирает спрайт босса под текущую атаку и шаг анимации."""
+        if self.attack == 'slam':
+            # Во время предупреждения/замаха (20..49) — кадр a1, в момент удара и сразу после (50..72) — кадр a2
+            if 20 <= self.attack_step < 50:
+                return self.anim_a1
+            if 50 <= self.attack_step <= 72:
+                return self.anim_a2
+        elif self.attack == 'spread':
+            # В активной фазе веера (10..95) чередуем a1 и a2 каждые 8 кадров
+            if 10 < self.attack_step <= 95:
+                return self.anim_a1 if ((self.attack_step // 8) % 2 == 0) else self.anim_a2
+        return self.sprite
 
     def draw(self, surf):
         if self.hp <= 0 and self.dying <= 0:
@@ -136,11 +165,16 @@ class Boss:
         dx = self.x
         dy = self.y + math.sin(self.anim_t * 0.05) * 6
 
+        # Небольшой рывок вниз при ударе slam
+        if self.attack == 'slam' and 50 <= self.attack_step <= 62:
+            dy += 10
+
         if self.hurt > 0:
             dx += random.uniform(-3, 3)
             dy += random.uniform(-3, 3)
 
-        img = self.sprite.copy()
+        base_img = self.get_current_sprite()
+        img = base_img.copy()
         if self.phase == 2:
             img.fill((255, 190, 170, 255), special_flags=pygame.BLEND_RGBA_MULT)
         elif self.phase == 3:
@@ -149,12 +183,14 @@ class Boss:
         surf.blit(img, (int(dx), int(dy)))
 
         if self.hurt > 0:
-            flash = self.mask.to_surface(
+            active_mask = pygame.mask.from_surface(base_img)
+            flash = active_mask.to_surface(
                 setcolor=(255, 90, 90, 170),
                 unsetcolor=(0, 0, 0, 0)
             ).convert_alpha()
             surf.blit(flash, (int(dx), int(dy)))
 
+        # Предупреждение о SLAM
         if self.attack == 'slam' and 20 < self.attack_step < 50:
             cx = self.x + self.w / 2
             cy = self.y + self.h / 2
@@ -253,6 +289,7 @@ class Game:
         if self.state == 'boss':
             keys = pygame.key.get_pressed()
             self.player.update(keys, self)
+            self.player.sync_walk_animation()
             self.boss.update(self)
             self.update_bullets()
         elif self.state == 'run_and_gun':

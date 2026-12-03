@@ -330,6 +330,9 @@ class RunAndGunLevel:
         target_cam_x = max(0.0, min(max_cam_x, target_cam_x))
         self.camera_x += (target_cam_x - self.camera_x) * 0.15
 
+        # Обновляем анимацию ходьбы уже после проверки всех платформ
+        p.sync_walk_animation()
+
         # Достижение выхода с уровня
         if pygame.Rect(int(p.x), int(p.y), p.w, p.h).colliderect(self.goal_rect):
             game.on_run_and_gun_complete()
