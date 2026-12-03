@@ -178,14 +178,34 @@ class Player:
             self.vy += GRAVITY
             self.vy = min(self.vy, 22)
 
+        prev_y = self.y
         self.x += self.vx
         self.y += self.vy
 
-        # Границы
-        self.x = max(0, min(W - self.w, self.x))
-        if self.y + self.h >= GROUND_Y:
-            self.y = GROUND_Y - self.h
-            self.vy = 0
+        # Границы уровня
+        max_x = (
+            game.run_and_gun_level.level_width - self.w
+            if game.state == 'run_and_gun'
+            else W - self.w
+        )
+        self.x = max(0.0, min(max_x, self.x))
+
+        # Коллизия с землёй только там, где есть твёрдый пол (не над пропастью!)
+        has_ground = (
+            game.run_and_gun_level.is_over_ground(self.x, self.x + self.w)
+            if game.state == 'run_and_gun'
+            else True
+        )
+
+        # Приземляемся на землю, только если пришли сверху (не сбоку из пропасти)
+        if (
+            has_ground
+            and self.vy >= 0
+            and prev_y + self.h <= GROUND_Y + 14
+            and self.y + self.h >= GROUND_Y
+        ):
+            self.y = float(GROUND_Y - self.h)
+            self.vy = 0.0
             self.on_ground = True
         else:
             self.on_ground = False
@@ -222,11 +242,11 @@ class Player:
             if game.state in ('boss', 'run_and_gun'):
                 game.state = 'lose'
 
-    def draw(self, surf):
+    def draw(self, surf, offset_x=0):
         if not self.alive:
             return
         if self.invuln > 0 and (self.invuln // 4) % 2 == 0:
             return
 
         img = self.sprite_right if self.facing > 0 else self.sprite_left
-        surf.blit(img, (int(self.x), int(self.y)))
+        surf.blit(img, (int(self.x - offset_x), int(self.y)))

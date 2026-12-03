@@ -30,7 +30,6 @@ font_big = get_font(72, True)
 font_med = get_font(28)
 font_small = get_font(18, True)
 
-# Отдельный слой для экранной тряски
 game_surf = pygame.Surface((W, H))
 
 
@@ -75,7 +74,6 @@ class Boss:
         self.anim_t += 1
         self.hurt = max(0, self.hurt - 1)
 
-        # Смена фаз
         if self.hp < self.max_hp * 0.5 and self.phase == 1:
             self.phase = 2
             game.screen_shake = 20
@@ -93,7 +91,6 @@ class Boss:
                     random.uniform(-6, 6), random.uniform(-8, 4),
                     (255, 48, 48), 40))
 
-        # Выбор атаки
         self.attack_timer -= 1
         if self.attack_timer <= 0:
             self.attack = random.choice(['slam', 'spread', 'rain'])
@@ -102,7 +99,6 @@ class Boss:
 
         p = game.player
 
-        # ---- SLAM: прыжок + волны ----
         if self.attack == 'slam':
             self.attack_step += 1
             if self.attack_step == 50:
@@ -113,7 +109,6 @@ class Boss:
                         random.uniform(-3, 3), random.uniform(-12, -8),
                         15, gravity=0.4, life=120))
 
-        # ---- SPREAD: веер ----
         elif self.attack == 'spread':
             if self.attack_step > 10 and self.attack_step % 15 == 0 and self.attack_step < 90:
                 cx, cy = self.x + self.w / 2, self.y + self.h / 2
@@ -127,7 +122,6 @@ class Boss:
                         12, gravity=0, life=180))
             self.attack_step += 1
 
-        # ---- RAIN: дождь сверху ----
         elif self.attack == 'rain':
             if self.attack_step > 10 and self.attack_step % 8 == 0 and self.attack_step < 100:
                 game.boss_bullets.append(Bullet(
@@ -161,7 +155,6 @@ class Boss:
             ).convert_alpha()
             surf.blit(flash, (int(dx), int(dy)))
 
-        # Предупреждение о SLAM
         if self.attack == 'slam' and 20 < self.attack_step < 50:
             cx = self.x + self.w / 2
             cy = self.y + self.h / 2
@@ -178,7 +171,7 @@ class Game:
     def __init__(self):
         self.player = Player()
         self.boss = Boss()
-        self.run_and_gun_level = RunAndGunLevel()
+        self.run_and_gun_level = RunAndGunLevel(screens=4)
         self.bullets = []
         self.boss_bullets = []
         self.particles = []
@@ -210,6 +203,7 @@ class Game:
 
     def start_run_and_gun(self):
         self.player.reset()
+        self.player.x = 120.0
         self.boss.reset()
         self.run_and_gun_level.reset()
         self.bullets.clear()
@@ -220,7 +214,6 @@ class Game:
         self.screen_shake = 0
 
     def on_run_and_gun_complete(self):
-        # После прохождения Run & Gun переходим к боссу, сохраняя текущие HP игрока
         self.start_boss_fight(reset_hp=False)
 
     def reset(self):
@@ -235,9 +228,7 @@ class Game:
                 self.running = False
             elif event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_ESCAPE:
-                    if self.state == 'authors':
-                        self.state = 'menu'
-                    elif self.state in ('boss', 'run_and_gun'):
+                    if self.state in ('authors', 'boss', 'run_and_gun'):
                         self.state = 'menu'
                     else:
                         self.running = False
@@ -277,10 +268,15 @@ class Game:
     def update_player_bullets(self):
         alive = []
         bs = self.boss
+        max_x = (
+            self.run_and_gun_level.level_width + 20
+            if self.state == 'run_and_gun'
+            else W + 20
+        )
         for b in self.bullets:
             b.x += b.vx
             b.y += b.vy
-            if b.x < -20 or b.x > W + 20:
+            if b.x < -20 or b.x > max_x:
                 continue
             if self.state == 'boss' and bs.hp > 0 and \
                b.x + b.r > bs.x and b.x - b.r < bs.x + bs.w and \
@@ -337,16 +333,17 @@ class Game:
         sx = random.uniform(-self.screen_shake, self.screen_shake) if self.screen_shake > 0 else 0
         sy = random.uniform(-self.screen_shake, self.screen_shake) if self.screen_shake > 0 else 0
 
-        self.draw_background(game_surf)
+        cam_x = int(self.run_and_gun_level.camera_x) if self.state == 'run_and_gun' else 0
+        self.draw_background(game_surf, cam_x)
 
         if self.state == 'run_and_gun':
             self.run_and_gun_level.draw(game_surf)
         else:
             self.boss.draw(game_surf)
 
-        self.draw_bullets(game_surf)
-        self.player.draw(game_surf)
-        self.draw_particles(game_surf)
+        self.draw_bullets(game_surf, cam_x)
+        self.player.draw(game_surf, offset_x=cam_x)
+        self.draw_particles(game_surf, cam_x)
 
         screen.fill((0, 0, 0))
         screen.blit(game_surf, (sx, sy))
@@ -407,7 +404,7 @@ class Game:
             hint = font_small.render('Также можно нажать ESC', True, (180, 180, 190))
             screen.blit(hint, (W // 2 - hint.get_width() // 2, H - 35))
 
-    def draw_background(self, surf):
+    def draw_background(self, surf, cam_x=0):
         phase = self.boss.phase if self.state == 'boss' else 1
         if phase == 1:
             top, bot = (135, 206, 235), (244, 208, 63)
@@ -426,7 +423,7 @@ class Game:
         anim_t = self.boss.anim_t if self.state == 'boss' else self.player.anim_t
         cloud_col = (255, 255, 255, 180) if phase == 1 else (60, 30, 30, 180)
         for i in range(5):
-            cx = ((i * 240 + anim_t * 0.3) % (W + 200)) - 100
+            cx = ((i * 240 + anim_t * 0.3 - cam_x * 0.35) % (W + 200)) - 100
             cy = 80 + i * 25
             s = pygame.Surface((180, 60), pygame.SRCALPHA)
             pygame.draw.ellipse(s, cloud_col, (0, 10, 100, 50))
@@ -434,24 +431,28 @@ class Game:
             pygame.draw.ellipse(s, cloud_col, (80, 10, 100, 50))
             surf.blit(s, (int(cx - 90), int(cy - 30)))
 
-        tile_w = self.ground_tile.get_width()
-        for x in range(0, W, tile_w):
-            piece = self.ground_tile.copy()
-            if phase == 2:
-                piece.fill((255, 160, 140, 255), special_flags=pygame.BLEND_RGBA_MULT)
-            elif phase == 3:
-                piece.fill((140, 60, 60, 255), special_flags=pygame.BLEND_RGBA_MULT)
-            surf.blit(piece, (x, GROUND_Y))
+        if self.state == 'run_and_gun':
+            self.run_and_gun_level.draw_ground(surf, self.ground_tile, cam_x)
+        else:
+            tile_w = self.ground_tile.get_width()
+            for x in range(0, W, tile_w):
+                piece = self.ground_tile.copy()
+                if phase == 2:
+                    piece.fill((255, 160, 140, 255), special_flags=pygame.BLEND_RGBA_MULT)
+                elif phase == 3:
+                    piece.fill((140, 60, 60, 255), special_flags=pygame.BLEND_RGBA_MULT)
+                surf.blit(piece, (x, GROUND_Y))
+            pygame.draw.line(surf, (0, 0, 0), (0, GROUND_Y), (W, GROUND_Y), 3)
 
-        pygame.draw.line(surf, (0, 0, 0), (0, GROUND_Y), (W, GROUND_Y), 3)
-
-    def draw_bullets(self, surf):
+    def draw_bullets(self, surf, offset_x=0):
         for b in self.bullets:
+            sx = int(b.x - offset_x)
+            sy = int(b.y)
             if self.bullet_right and self.bullet_left:
                 img = self.bullet_right if b.vx >= 0 else self.bullet_left
-                surf.blit(img, img.get_rect(center=(int(b.x), int(b.y))))
+                surf.blit(img, img.get_rect(center=(sx, sy)))
             else:
-                pygame.draw.circle(surf, (0, 0, 0), (int(b.x), int(b.y)), b.r)
+                pygame.draw.circle(surf, (0, 0, 0), (sx, sy), b.r)
 
         if self.state == 'boss':
             for b in self.boss_bullets:
@@ -460,12 +461,12 @@ class Game:
                 pygame.draw.circle(surf, (232, 180, 255),
                                    (int(b.x - b.r // 4), int(b.y - b.r // 4)), b.r // 2)
 
-    def draw_particles(self, surf):
+    def draw_particles(self, surf, offset_x=0):
         for p in self.particles:
             alpha = max(0, min(255, int(p.life / p.max_life * 255)))
             s = pygame.Surface((6, 6), pygame.SRCALPHA)
             pygame.draw.rect(s, (*p.color, alpha), (0, 0, 6, 6))
-            surf.blit(s, (int(p.x - 3), int(p.y - 3)))
+            surf.blit(s, (int(p.x - offset_x - 3), int(p.y - 3)))
 
     def draw_ui(self, surf):
         for i in range(self.player.max_hp):
@@ -492,8 +493,19 @@ class Game:
             label = font_small.render("THE VISCOUS", True, (255, 255, 255))
             surf.blit(label, (W // 2 - label.get_width() // 2, by - 22))
         elif self.state == 'run_and_gun':
-            lvl_label = font_small.render("RUN & GUN — ДОЙДИ ДО ФИНИША", True, (255, 255, 255))
-            surf.blit(lvl_label, (W // 2 - lvl_label.get_width() // 2, 16))
+            pw, ph = 340, 16
+            px = W // 2 - pw // 2
+            py = 34
+            goal_x = max(1.0, float(self.run_and_gun_level.goal_rect.x))
+            progress = max(0.0, min(1.0, self.player.x / goal_x))
+
+            pygame.draw.rect(surf, (0, 0, 0), (px - 2, py - 2, pw + 4, ph + 4), border_radius=6)
+            pygame.draw.rect(surf, (45, 45, 55), (px, py, pw, ph), border_radius=4)
+            pygame.draw.rect(surf, (255, 215, 0), (px, py, int(pw * progress), ph), border_radius=4)
+            pygame.draw.rect(surf, (255, 255, 255), (px, py, pw, ph), 2, border_radius=4)
+
+            lvl_label = font_small.render("RUN & GUN: РАЗЛОМ НАД БЕЗДНОЙ", True, (255, 255, 255))
+            surf.blit(lvl_label, (W // 2 - lvl_label.get_width() // 2, 12))
 
     def draw_heart(self, surf, x, y, filled):
         color = (255, 48, 80, 255) if filled else (55, 55, 62, 255)
