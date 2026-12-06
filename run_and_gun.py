@@ -59,27 +59,24 @@ class SpikeHazard:
 
 class RunAndGunLevel:
     """
-    Уровень «Разлом над бездной» (4 экрана в длину):
-    - Земля разделена на островки с пропастями между ними.
-    - Падение в пропасть наносит 1 урон и возвращает игрока на последний безопасный островок.
-    - Над пропастями есть движущиеся платформы, высокие уступы и шипы.
+    Первый Run & Gun («Разлом над бездной» — 4 экрана в длину):
+    ведёт к первому боссу ('boss').
     """
 
-    def __init__(self, screens=4):
+    def __init__(self, screens=4, title="RUN & GUN: РАЗЛОМ НАД БЕЗДНОЙ"):
+        self.title = title
         self.screens = screens
         self.level_width = W * screens
         self.camera_x = 0.0
 
-        # Участки твёрдой земли (x_start, x_end) — между ними пропасти!
         self.ground_segments = [
-            (0, 620),                  # 1-й островок
-            (810, 1380),               # 2-й островок (пропасть 190 px)
-            (1630, 2120),              # 3-й островок (пропасть 250 px)
-            (2480, 2980),              # 4-й островок (пропасть 360 px)
-            (3220, self.level_width),  # 5-й финальный берег (пропасть 240 px)
+            (0, 620),
+            (810, 1380),
+            (1630, 2120),
+            (2480, 2980),
+            (3220, self.level_width),
         ]
 
-        # Статичные платформы
         self.platforms = [
             pygame.Rect(340, GROUND_Y - 110, 170, 20),
             pygame.Rect(630, GROUND_Y - 145, 140, 20),
@@ -92,7 +89,6 @@ class RunAndGunLevel:
             pygame.Rect(3340, GROUND_Y - 120, 200, 20),
         ]
 
-        # Шипы на земле
         self.spikes = [
             SpikeHazard(1030, GROUND_Y - 22, 130),
             SpikeHazard(2670, GROUND_Y - 22, 150),
@@ -100,7 +96,6 @@ class RunAndGunLevel:
 
         self.moving_platforms = []
 
-        # Точки безопасного возрождения при падении в пропасть
         self.checkpoints = [
             (120.0, float(GROUND_Y - 68)),
             (860.0, float(GROUND_Y - 68)),
@@ -109,7 +104,6 @@ class RunAndGunLevel:
             (3260.0, float(GROUND_Y - 68)),
         ]
         self.respawn_point = self.checkpoints[0]
-
         self.goal_rect = pygame.Rect(self.level_width - 120, GROUND_Y - 100, 48, 100)
 
         self.enemies = []
@@ -139,7 +133,6 @@ class RunAndGunLevel:
         self.enemy_bullets.clear()
 
     def is_over_ground(self, x_left, x_right):
-        """Есть ли под ногами игрока твёрдый участок земли."""
         foot_left = x_left + 10
         foot_right = x_right - 10
         for seg_start, seg_end in self.ground_segments:
@@ -173,21 +166,17 @@ class RunAndGunLevel:
         p = game.player
         p.x = max(0.0, min(self.level_width - p.w, p.x))
 
-        # Обновляем чекпоинт по мере продвижения вправо
         for cp_x, cp_y in self.checkpoints:
             if p.x >= cp_x:
                 self.respawn_point = (cp_x, cp_y)
 
-        # Обновляем движущиеся платформы
         for mp in self.moving_platforms:
             mp.update()
 
-        # Если упал ниже экрана в пропасть — урон и возврат на островок
         if p.y > H + 20:
             self.respawn_from_pit(p, game)
             return
 
-        # Коллизия со статичными и движущимися платформами при падении
         prev_bottom = p.y + p.h - p.vy
         curr_bottom = p.y + p.h
         player_rect = pygame.Rect(int(p.x), int(p.y), p.w, p.h)
@@ -219,7 +208,6 @@ class RunAndGunLevel:
                     p.on_ground = True
                     break
 
-        # Опасность: шипы
         player_rect = pygame.Rect(int(p.x), int(p.y), p.w, p.h)
         if p.invuln == 0:
             for spike in self.spikes:
@@ -228,7 +216,6 @@ class RunAndGunLevel:
                     p.vy = -11
                     break
 
-        # Попадания пуль игрока по врагам уровня
         remaining_bullets = []
         for b in game.bullets:
             hit_enemy = False
@@ -252,7 +239,6 @@ class RunAndGunLevel:
                 remaining_bullets.append(b)
         game.bullets = remaining_bullets
 
-        # Обновление врагов и стрельба
         alive_enemies = []
         for enemy in self.enemies:
             if enemy.hp <= 0:
@@ -303,7 +289,6 @@ class RunAndGunLevel:
             alive_enemies.append(enemy)
         self.enemies = alive_enemies
 
-        # Пули врагов по игроку
         alive_eb = []
         for eb in self.enemy_bullets:
             eb.x += eb.vx
@@ -324,34 +309,28 @@ class RunAndGunLevel:
             alive_eb.append(eb)
         self.enemy_bullets = alive_eb
 
-        # Плавное следование камеры за игроком
         target_cam_x = p.x + p.w / 2 - W * 0.35
         max_cam_x = max(0.0, self.level_width - W)
         target_cam_x = max(0.0, min(max_cam_x, target_cam_x))
         self.camera_x += (target_cam_x - self.camera_x) * 0.15
 
-        # Обновляем анимацию ходьбы уже после проверки всех платформ
         p.sync_walk_animation()
 
-        # Достижение выхода с уровня
         if pygame.Rect(int(p.x), int(p.y), p.w, p.h).colliderect(self.goal_rect):
             game.on_run_and_gun_complete()
 
     def draw_ground(self, surf, ground_tile, cam_x):
-        """Отрисовывает островки земли с пропастями между ними."""
         tile_w = ground_tile.get_width()
 
-        # Тёмная бездна внизу пропастей
         for i in range(len(self.ground_segments) - 1):
             pit_start = self.ground_segments[i][1] - int(cam_x)
             pit_end = self.ground_segments[i + 1][0] - int(cam_x)
             pit_w = pit_end - pit_start
-            if pit_w > 0 and pit_end >= 0 and pit_start <= W:
+            if pit_w > 0 and pit_end > 0 and pit_start < W:
                 abyss = pygame.Surface((pit_w, H - GROUND_Y), pygame.SRCALPHA)
-                abyss.fill((12, 8, 22, 210))
+                abyss.fill((12, 8, 18, 210))
                 surf.blit(abyss, (pit_start, GROUND_Y))
 
-        # Островки твёрдой земли
         for seg_start, seg_end in self.ground_segments:
             vis_start = max(seg_start, int(cam_x) - tile_w)
             vis_end = min(seg_end, int(cam_x) + W + tile_w)
@@ -433,3 +412,73 @@ class RunAndGunLevel:
             if -30 <= sx <= W + 30:
                 pygame.draw.circle(surf, (255, 110, 40), (sx, sy), eb.r)
                 pygame.draw.circle(surf, (0, 0, 0), (sx, sy), eb.r, 2)
+
+
+class SecondRunAndGunLevel(RunAndGunLevel):
+    """
+    Второй Run & Gun («Костяной шпиль» — 4 экрана в длину):
+    ведёт ко второму боссу ('boss_2').
+    """
+
+    def __init__(self, screens=4):
+        super().__init__(screens=screens, title="RUN & GUN II: КОСТЯНОЙ ШПИЛЬ")
+
+        self.ground_segments = [
+            (0, 560),
+            (780, 1280),
+            (1540, 2020),
+            (2360, 2860),
+            (3140, self.level_width),
+        ]
+
+        self.platforms = [
+            pygame.Rect(280, GROUND_Y - 115, 160, 20),
+            pygame.Rect(480, GROUND_Y - 190, 150, 20),
+            pygame.Rect(850, GROUND_Y - 125, 170, 20),
+            pygame.Rect(1050, GROUND_Y - 205, 180, 20),
+            pygame.Rect(1620, GROUND_Y - 120, 150, 20),
+            pygame.Rect(1810, GROUND_Y - 200, 170, 20),
+            pygame.Rect(2430, GROUND_Y - 130, 165, 20),
+            pygame.Rect(2640, GROUND_Y - 205, 175, 20),
+            pygame.Rect(3240, GROUND_Y - 125, 180, 20),
+            pygame.Rect(3460, GROUND_Y - 195, 190, 20),
+        ]
+
+        self.spikes = [
+            SpikeHazard(940, GROUND_Y - 22, 140),
+            SpikeHazard(1710, GROUND_Y - 22, 130),
+            SpikeHazard(2550, GROUND_Y - 22, 150),
+        ]
+
+        self.checkpoints = [
+            (120.0, float(GROUND_Y - 68)),
+            (820.0, float(GROUND_Y - 68)),
+            (1580.0, float(GROUND_Y - 68)),
+            (2400.0, float(GROUND_Y - 68)),
+            (3180.0, float(GROUND_Y - 68)),
+        ]
+        self.respawn_point = self.checkpoints[0]
+        self.reset()
+
+    def reset(self):
+        self.camera_x = 0.0
+        self.respawn_point = self.checkpoints[0]
+
+        self.moving_platforms = [
+            MovingPlatform(665, GROUND_Y - 135, 110, 20, move_x=0, move_y=55, speed=0.055),
+            MovingPlatform(1375, GROUND_Y - 125, 120, 20, move_x=65, move_y=0, speed=0.055),
+            MovingPlatform(2110, GROUND_Y - 145, 115, 20, move_x=0, move_y=60, speed=0.06),
+            MovingPlatform(2255, GROUND_Y - 115, 115, 20, move_x=45, move_y=-35, speed=0.055),
+            MovingPlatform(2960, GROUND_Y - 140, 125, 20, move_x=60, move_y=-25, speed=0.06),
+        ]
+
+        self.enemies = [
+            Enemy(510, GROUND_Y - 242, 485, 620, vx=-2.2, hp=4),
+            Enemy(1090, GROUND_Y - 257, 1055, 1220, vx=-2.0, hp=4),
+            Enemy(1170, GROUND_Y - 52, 1110, 1265, vx=-2.5, hp=4),
+            Enemy(1840, GROUND_Y - 252, 1815, 1970, vx=-2.2, hp=4),
+            Enemy(1910, GROUND_Y - 52, 1840, 2005, vx=-2.6, hp=5),
+            Enemy(2680, GROUND_Y - 257, 2645, 2805, vx=-2.4, hp=5),
+            Enemy(3510, GROUND_Y - 247, 3465, 3640, vx=-2.4, hp=5),
+        ]
+        self.enemy_bullets.clear()

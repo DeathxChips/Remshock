@@ -1,6 +1,8 @@
+import math
 import random
 import pygame
 from assets import assets
+from controls import ControlSettings
 
 # ---------- Константы ----------
 W, H = 960, 540
@@ -16,6 +18,7 @@ PLAYER_WALK_2_PATH = "GGshka_Rem_walk2.png"
 PLAYER_JUMP_PATH = "player_1_j.png"
 PLAYER_DASH_PATH = "player_1_d.png"
 BOSS_SPRITE_PATH = "boss_1.png"
+BOSS_2_SPRITE_PATH = "boss_2.png"
 BOSS_ATTACK_1_PATH = "boss_1_a_1.png"
 BOSS_ATTACK_2_PATH = "boss_1_a_2.png"
 TILESET_PATH = "tilesetgrass.png"
@@ -37,7 +40,7 @@ def load_ground_tile(path, target_h):
 
 
 def load_player_bullet_sprites(path, scale=2):
-    """Загружает спрайты пули игрока вправо и влево через единый AssetManager."""
+    """Загружает базовый спрайт пули игрока вправо через единый AssetManager."""
     right_img = assets.get_subsurface(
         path,
         rect=(36, 51, 5, 12),
@@ -46,18 +49,7 @@ def load_player_bullet_sprites(path, scale=2):
         flip_x=False,
         flip_y=False,
     )
-    if right_img is None:
-        return None, None
-
-    left_img = assets.get_subsurface(
-        path,
-        rect=(36, 51, 5, 12),
-        scale=scale,
-        rotate=-90,
-        flip_x=True,
-        flip_y=False,
-    )
-    return right_img, left_img
+    return right_img, right_img
 
 
 # ============================================================
@@ -93,7 +85,11 @@ class Player:
         jump_path=PLAYER_JUMP_PATH,
         dash_path=PLAYER_DASH_PATH,
     ):
+        # Физический хитбокс игрока (коллизии, прыжки, платформы)
         self.w, self.h = 56, 68
+
+        # Отдельный визуальный размер кадра прыжка (j-jump), не меняющий хитбокс
+        self.jump_vis_w, self.jump_vis_h = 60, 68
 
         # Базовый кадр (стойка)
         idle_left = assets.get_sprite(sprite_path, (self.w, self.h), (70, 170, 255))
@@ -106,8 +102,8 @@ class Player:
         walk2_left = assets.get_sprite(walk_2_path, (self.w, self.h), (70, 170, 255))
         walk2_right = pygame.transform.flip(walk2_left, True, False)
 
-        # Анимация прыжка (j-jump)
-        jump_left = assets.get_sprite(jump_path, (self.w, self.h), (90, 195, 255))
+        # Анимация прыжка (j-jump) с собственным визуальным размером
+        jump_left = assets.get_sprite(jump_path, (self.jump_vis_w, self.jump_vis_h), (90, 195, 255))
         jump_right = pygame.transform.flip(jump_left, True, False)
 
         # Анимация дэша (d-dash)
@@ -136,6 +132,8 @@ class Player:
         self.on_ground = True
         self.hp, self.max_hp = 3, 3
         self.facing = 1
+        self.aim_x = 1
+        self.aim_y = 0
         self.shoot_cd = 0
         self.dash_cd = 0
         self.dash_time = 0
@@ -145,6 +143,56 @@ class Player:
         self.walk_anim_t = 0
         self.anim_state = "idle"
 
+    def _is_under_boss(self, boss):
+        """Проверяет, находится ли игрок под боссом по горизонтали (с допуском по краям)."""
+        if boss is None or getattr(boss, "hp", 0) <= 0:
+            return False
+        p_cx = self.x + self.w * 0.5
+        b_left = getattr(boss, "x", 0.0)
+        b_right = b_left + getattr(boss, "w", 0.0)
+        b_top = getattr(boss, "y", 0.0)
+        # Игрок под боссом по горизонтали и ниже верхней границы корпуса босса
+        over_x = (b_left - 28.0) <= p_cx <= (b_right + 28.0)
+        below_top = (self.y + self.h * 0.5) >= b_top
+        return over_x and below_top
+
+    def _resolve_fire_direction(self, keys, controls, game=None):
+        """Определяет направление выстрела при нажатой кнопке стрельбы:
+        - fire_horiz: горизонтальный выстрел (±1.0, 0.0)
+        - fire_up_diag: кнопка диагональной стрельбы:
+          * если игрок под боссом — стреляет строго по вертикали вверх (0.0, -1.0)
+          * если босс не над игроком — стреляет по диагонали вверх (±1.0, -1.0)
+        """
+        fire_horiz = controls.is_pressed(keys, "fire_horiz")
+        fire_up_diag = controls.is_pressed(keys, "fire_up_diag")
+
+        if not (fire_horiz or fire_up_diag):
+            return None
+
+        left = controls.is_pressed(keys, "move_left")
+        right = controls.is_pressed(keys, "move_right")
+        horiz_dir = 0
+        if left and not right:
+            horiz_dir = -1
+        elif right and not left:
+            horiz_dir = 1
+
+        if fire_up_diag:
+            boss = getattr(game, "boss", None) if game is not None else None
+            in_boss_fight = getattr(game, "state", None) in ("boss", "boss_2")
+            if in_boss_fight and boss is not None and getattr(boss, "hp", 0) > 0:
+                if self._is_under_boss(boss):
+                    return 0.0, -1.0
+                b_cx = getattr(boss, "x", 0.0) + getattr(boss, "w", 0.0) * 0.5
+                p_cx = self.x + self.w * 0.5
+                diag_dir = float(horiz_dir) if horiz_dir != 0 else (1.0 if b_cx >= p_cx else -1.0)
+                return diag_dir, -1.0
+
+            diag_dir = float(horiz_dir if horiz_dir != 0 else self.facing)
+            return diag_dir, -1.0
+
+        return float(horiz_dir if horiz_dir != 0 else self.facing), 0.0
+
     def update(self, keys, game):
         if not self.alive:
             return
@@ -153,29 +201,41 @@ class Player:
         self.dash_cd = max(0, self.dash_cd - 1)
         self.invuln = max(0, self.invuln - 1)
 
-        left = keys[pygame.K_LEFT] or keys[pygame.K_a]
-        right = keys[pygame.K_RIGHT] or keys[pygame.K_d]
-        jump = keys[pygame.K_SPACE] or keys[pygame.K_w] or keys[pygame.K_UP]
-        fire = keys[pygame.K_x] or keys[pygame.K_j]
-        dash = keys[pygame.K_LSHIFT] or keys[pygame.K_RSHIFT] or keys[pygame.K_k]
+        controls = getattr(game, "controls", None)
+        if controls is None:
+            controls = ControlSettings()
+
+        left = controls.is_pressed(keys, "move_left")
+        right = controls.is_pressed(keys, "move_right")
+        jump = controls.is_pressed(keys, "jump")
+        dash = controls.is_pressed(keys, "dash")
 
         if self.dash_time > 0:
             self.dash_time -= 1
             self.vx = self.facing * 14
             self.vy = 0
         else:
-            if left:
+            if left and not right:
                 self.vx = -SPEED
                 self.facing = -1
-            elif right:
+            elif right and not left:
                 self.vx = SPEED
                 self.facing = 1
             else:
                 self.vx *= 0.7
 
+        fire_dir = self._resolve_fire_direction(keys, controls, game)
+        if fire_dir is not None:
+            self.aim_x, self.aim_y = fire_dir
+            self.shoot(game, self.aim_x, self.aim_y)
+
         if jump and self.on_ground:
             self.vy = JUMP
             self.on_ground = False
+
+        shift_mod_down = bool(pygame.key.get_mods() & pygame.KMOD_SHIFT)
+        if not dash and controls.get("dash") in (pygame.K_LSHIFT, pygame.K_RSHIFT) and shift_mod_down:
+            dash = True
 
         if dash and self.dash_cd == 0 and self.dash_time == 0:
             self.dash_time = 12
@@ -186,9 +246,6 @@ class Player:
                     self.x + self.w / 2, self.y + self.h / 2,
                     random.uniform(-4, 4), random.uniform(-4, 0),
                     (160, 224, 255), 30))
-
-        if fire:
-            self.shoot(game)
 
         if self.dash_time == 0:
             self.vy += GRAVITY
@@ -223,11 +280,9 @@ class Player:
         else:
             self.on_ground = False
 
-        if game.state == 'boss':
+        if game.state in ('boss', 'boss_2'):
             b = game.boss
-            if self.invuln == 0 and \
-               self.x < b.x + b.w and self.x + self.w > b.x and \
-               self.y < b.y + b.h and self.y + self.h > b.y:
+            if b.hp > 0 and self.invuln == 0 and                self.x < b.x + b.w and self.x + self.w > b.x and                self.y < b.y + b.h and self.y + self.h > b.y:
                 self.hit(game)
 
     def sync_walk_animation(self):
@@ -245,14 +300,28 @@ class Player:
             self.anim_state = "idle"
             self.walk_anim_t = 0.0
 
-    def shoot(self, game):
+    def shoot(self, game, aim_x=None, aim_y=None):
         if self.shoot_cd > 0:
             return
         self.shoot_cd = 8
+        speed = 14.0
+        raw_x = float(self.facing) if aim_x is None else float(aim_x)
+        raw_y = 0.0 if aim_y is None else float(aim_y)
+        length = math.hypot(raw_x, raw_y)
+        if length <= 1e-6:
+            dir_x, dir_y = float(self.facing), 0.0
+        else:
+            dir_x, dir_y = raw_x / length, raw_y / length
+
+        spawn_x = self.x + self.w / 2.0 + dir_x * 24.0
+        spawn_y = self.y + self.h / 2.0 - 4.0 + dir_y * 24.0
         game.bullets.append(Bullet(
-            self.x + self.w / 2 + self.facing * 25,
-            self.y + self.h / 2 - 5,
-            self.facing * 14, 0, 7))
+            spawn_x,
+            spawn_y,
+            dir_x * speed,
+            dir_y * speed,
+            7,
+        ))
 
     def hit(self, game):
         self.hp -= 1
@@ -266,7 +335,7 @@ class Player:
         if self.hp <= 0:
             self.hp = 0
             self.alive = False
-            if game.state in ('boss', 'run_and_gun'):
+            if game.state in ('boss', 'boss_2', 'run_and_gun'):
                 game.state = 'lose'
 
     def get_current_sprite(self):
@@ -282,16 +351,15 @@ class Player:
         return bank["idle"]
 
     def get_visual_offset(self):
-        """Сдвиг отрисовки спрайта (dx, dy) без изменения физического хитбокса (w, h)."""
-        # Если спрайт прыжка прижат к левому краю или чуть шире хитбокса,
-        # можно сдвинуть его вправо (например, +2 или +3) и/или вверх/вниз по dy.
+        """Дополнительный сдвиг отрисовки спрайта (dx, dy) без изменения хитбокса (w, h)."""
         if self.anim_state == "j-jump":
-            dx = 2 if self.facing > 0 else -2
-            dy = 0
-            return dx, dy
+            center_dx = (self.w - self.jump_vis_w) / 2.0
+            fine_dx = 1.0 if self.facing > 0 else -1.0
+            dy = 0.0
+            return center_dx + fine_dx, dy
         if self.anim_state == "d-dash":
-            return 0, 0
-        return 0, 0
+            return 0.0, 0.0
+        return 0.0, 0.0
 
     def draw(self, surf, offset_x=0):
         if not self.alive:
@@ -301,6 +369,6 @@ class Player:
 
         img = self.get_current_sprite()
         vis_dx, vis_dy = self.get_visual_offset()
-        draw_x = int(self.x - offset_x + vis_dx)
-        draw_y = int(self.y + vis_dy)
+        draw_x = int(round(self.x - offset_x + vis_dx))
+        draw_y = int(round(self.y + vis_dy))
         surf.blit(img, (draw_x, draw_y))
